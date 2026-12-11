@@ -1,0 +1,59 @@
+# PnP denoiser, learnable-strength variant (Deepseek doc 26).
+#
+# The MAD-calibrated sigma_hat (1.076e-5) and even 40x it (4.3e-4) are in the
+# regime where Adam at lr=1e-4 cannot move the zero-initialised head away
+# from the identity map (synthetic check: sigma=1e-3 learns, 1e-4 does not).
+# This run trains only inside the learnable band [5e-4, 1e-3] (uniform), so
+# every sample contributes a usable gradient.
+#
+# Multipliers of sigma_hat (1.0759945715835784e-5 from
+# runs/Denoiser_varNF/sigma_calib.json):
+#   46.4687 x sigma_hat = 5.0e-4
+#   69.7031 x sigma_hat = 7.5e-4
+#   92.9374 x sigma_hat = 1.0e-3
+
+experiment:
+  name: Denoiser_varNF_hi
+  seed: 1234
+
+data:
+  train_txt: ./varNF_list/train_varNF_views.txt
+  valid_txt: ./varNF_list/valid_varNF_views.txt
+  heads_json: ./Options/varNF_heads.json
+  sigma_json: ./runs/Denoiser_varNF/sigma_calib.json
+  clip_max: 0.16
+  crop_rows: 122
+  crop_cols: 2
+  view_shape: [500, 500]
+  sigma_min: 46.4687       # 5.0e-4 normalized
+  sigma_max: 92.9374       # 1.0e-3 normalized
+  sigma_sampling: uniform
+  zero_sigma_frac: 0.1
+  valid_sigmas: [0.0, 46.4687, 69.7031, 92.9374]
+  flat_percentile: 30.0
+  batch_size: 8
+  valid_batch_size: 4
+  num_workers: 8
+  shuffle: true
+
+model:
+  kind: unet2d
+  model_chl: 32
+  zero_init_last: true
+
+optimizer:
+  name: AdamW
+  lr: 1.0e-4
+  weight_decay: 1.0e-4
+
+scheduler:
+  name: CosineAnnealingLR
+  t_max: 20
+
+training:
+  epochs: 20
+  save_dir: ./runs/Denoiser_varNF_hi
+  log_dir: ./runs/Denoiser_varNF_hi
+  log_interval: 50
+  viz_interval: 1
+  save_interval: 5

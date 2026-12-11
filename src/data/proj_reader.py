@@ -22,12 +22,31 @@ _LAM = 1.24 / 50 * 1e-6      # mm, 50 keV
 _SID = 1e6                   # mm
 
 
-def _nf_from_az(a, z):
+def nf_from_az(a, z):
     """Fresnel number from aperture a (mm) and propagation distance z (mm)."""
     m = 1.0 + float(z) / _SID
     a_eff = float(a) / m
     z_eff = float(z) / m
     return a_eff ** 2 / (_LAM * z_eff)
+
+
+# Backward-compatible private alias used by older code.
+_nf_from_az = nf_from_az
+
+
+def read_raw_view(path, view_idx, view_shape=(128, 512), dtype=np.float32):
+    """Read one view from a raw volume without loading the whole file."""
+    view_shape = tuple(int(v) for v in view_shape)
+    view_size = int(np.prod(view_shape))
+    byte_offset = int(view_idx) * view_size * np.dtype(dtype).itemsize
+    flat = np.fromfile(path, dtype=dtype, count=view_size, offset=byte_offset)
+    if flat.size != view_size:
+        raise ValueError(
+            f"Failed to read view {view_idx} with view_shape {view_shape}: "
+            f"got {flat.size} values instead of {view_size} from {path}. "
+            f"Check view_shape and the raw file size."
+        )
+    return flat.reshape(view_shape)
 
 
 def read_raw_volume(path, view_shape=(128, 512), dtype=np.float32):
@@ -90,26 +109,20 @@ class proj_reader(Dataset):
 
         # 头号 -> NF；用于 varNF 的 per-sample 菲涅尔数
         self.head_nf = {}
+        self.head_az = {}
         if heads_json:
             with open(heads_json, encoding="utf-8") as f:
                 table = json.load(f)
             for head, az in table.items():
-                self.head_nf[str(head).zfill(2)] = _nf_from_az(az[0], az[1])
+                key = str(head).zfill(2)
+                self.head_nf[key] = _nf_from_az(az[0], az[1])
+                self.head_az[key] = (float(az[0]), float(az[1]))
 
     def __len__(self):
         return len(self.paired_files)
 
     def _read_view(self, path, view_idx):
-        byte_offset = view_idx * self.view_size * 4  # float32 = 4 bytes
-        flat = np.fromfile(path, dtype=np.float32,
-                           count=self.view_size, offset=byte_offset)
-        if flat.size != self.view_size:
-            raise ValueError(
-                f"Failed to read view {view_idx} with view_shape {self.view_shape}: "
-                f"got {flat.size} values instead of {self.view_size} from {path}. "
-                f"Check view_shape and the raw file size."
-            )
-        return flat.reshape(self.view_shape)
+        return read_raw_view(path, view_idx, self.view_shape)
 
     def _norm(self, a):
         return np.clip(a, 0, self.norm_clip_max) / self.norm_clip_max
@@ -166,5 +179,9 @@ class proj_reader(Dataset):
             if head not in self.head_nf:
                 raise KeyError(f"head {head} not in heads_json")
             out["nf"] = torch.tensor(self.head_nf[head], dtype=torch.float32)
+            out["head"] = head
+            a, z = self.head_az[head]
+            out["pixel_size"] = torch.tensor(a, dtype=torch.float32)
+            out["mag"] = torch.tensor(1.0 + z / _SID, dtype=torch.float32)
 
         return out

@@ -1,0 +1,52 @@
+# PnP first-round denoiser (GPT doc 25 §2): Gaussian absorption denoiser.
+#
+# Targets are the clean absorption projections proj_no_pbi.raw of heads 01-16
+# (recovery-model train split).  Heads 17/18 select the checkpoint, 19/20 are
+# only used after the PnP configuration is locked.
+#
+# sigma_hat comes from scripts/calib_noise_sigma.py (1.4826*MAD of the 3x3
+# high-pass error of the frozen B output on flat pixels).
+
+experiment:
+  name: Denoiser_varNF
+  seed: 1234
+
+data:
+  train_txt: ./varNF_list/train_varNF_views.txt
+  valid_txt: ./varNF_list/valid_varNF_views.txt
+  heads_json: ./Options/varNF_heads.json
+  sigma_json: ./runs/Denoiser_varNF/sigma_calib.json
+  clip_max: 0.16
+  crop_rows: 122
+  crop_cols: 2
+  view_shape: [500, 500]
+  sigma_max: 2.0            # training strengths drawn from [0, 2*sigma_hat]
+  zero_sigma_frac: 0.1      # fraction of clean (sigma=0) pairs
+  valid_sigmas: [0.0, 0.5, 1.0, 2.0]   # multiples of sigma_hat
+  flat_percentile: 30.0
+  batch_size: 8
+  valid_batch_size: 4
+  num_workers: 8
+  shuffle: true
+
+model:
+  kind: unet2d
+  model_chl: 32
+  zero_init_last: true      # D(v, sigma) = v before training
+
+optimizer:
+  name: AdamW
+  lr: 1.0e-4
+  weight_decay: 1.0e-4
+
+scheduler:
+  name: CosineAnnealingLR
+  t_max: 40
+
+training:
+  epochs: 40
+  save_dir: ./runs/Denoiser_varNF
+  log_dir: ./runs/Denoiser_varNF
+  log_interval: 50
+  viz_interval: 1
+  save_interval: 5

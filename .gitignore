@@ -42,3 +42,21 @@ venv/
 # Other Code
 TMCode/
 AICT/
+# Generated phase CT data, caches, weights, and private runtime files
+/cache/
+/logs/
+/varNF_list/
+/nf0128_list/
+*.raw
+*.dat
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.npz
+*.npy
+*.shuffle.zlib
+*.tar.gz
+*.zip
+*.pem
+*.key

@@ -1,0 +1,51 @@
+# Forward-operator correction network on varNF (doc 19).
+#
+# Data: heads 01-16 train (8000 views), heads 17-18 valid (1000 views);
+# NF 0.16-10.31, fixed dose 1e8.  Validation heads are BELOW the training NF
+# range (0.26), so this is a cross-NF extrapolation test.
+#
+# Prerequisite: build the cache with scripts/build_correction_cache.py
+# into ./cache/varNF_correction/{train,valid}.
+
+experiment:
+  name: Corrector_varNF_unet3
+  seed: 1234
+
+data:
+  train_txt: ./varNF_list/train_varNF_views.txt
+  valid_txt: ./varNF_list/valid_varNF_views.txt
+  cache_dir: ./cache/varNF_correction
+  ref_file: proj_pbi.raw
+  norm_clip_max: 0.16
+  view_shape: [500, 500]
+  crop_rows: 122
+  crop_cols: 2
+  pad: 8
+  heads_json: ./Options/varNF_heads.json
+  batch_size: 16
+  valid_batch_size: 8
+  num_workers: 8
+  shuffle: true
+
+model:
+  kind: unet3
+  widths: [16, 32, 64]
+  channels: 32
+  scale_mode: signal
+  s_min: 0.01
+
+optimizer:
+  name: AdamW
+  lr: 0.0003
+  weight_decay: 0.0001
+
+scheduler:
+  name: CosineAnnealingLR
+  t_max: 30
+
+training:
+  epochs: 30
+  save_dir: ./runs/Corrector_varNF_unet3
+  log_dir: ./runs/Corrector_varNF_unet3
+  log_interval: 50
+  save_interval: 5

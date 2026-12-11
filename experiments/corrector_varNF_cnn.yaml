@@ -1,0 +1,43 @@
+# Shallow-CNN baseline for the forward-operator correction (doc 19).
+
+experiment:
+  name: Corrector_varNF_cnn
+  seed: 1234
+
+data:
+  train_txt: ./varNF_list/train_varNF_views.txt
+  valid_txt: ./varNF_list/valid_varNF_views.txt
+  cache_dir: ./cache/varNF_correction
+  ref_file: proj_pbi.raw
+  norm_clip_max: 0.16
+  view_shape: [500, 500]
+  crop_rows: 122
+  crop_cols: 2
+  pad: 8
+  heads_json: ./Options/varNF_heads.json
+  batch_size: 16
+  valid_batch_size: 8
+  num_workers: 8
+  shuffle: true
+
+model:
+  kind: cnn
+  channels: 32
+  scale_mode: signal
+  s_min: 0.01
+
+optimizer:
+  name: AdamW
+  lr: 0.0003
+  weight_decay: 0.0001
+
+scheduler:
+  name: CosineAnnealingLR
+  t_max: 30
+
+training:
+  epochs: 30
+  save_dir: ./runs/Corrector_varNF_cnn
+  log_dir: ./runs/Corrector_varNF_cnn
+  log_interval: 50
+  save_interval: 5

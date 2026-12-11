@@ -1,0 +1,37 @@
+{
+  "InputDir": "/home/zhujingping/AICT-code/runs/NeckBPnP38/pnp_eval/test/20/binit_a100000",
+  "OutputDir": "/home/zhujingping/AICT-code/runs/NeckBPnP38/recon",
+  "InputFiles": "^proj_hqs_binit_final_20[.]raw$",
+  "OutputFilePrefix": "",
+  "OutputFileReplace": [
+    "proj",
+    "rec"
+  ],
+  "DetectorElementCountHorizontal": 496,
+  "DetectorElementCountVertical": 256,
+  "DetectorElementWidth": 0.003,
+  "DetectorElementHeight": 0.003,
+  "DetectorOffsetHorizontal": 0,
+  "DetectorOffsetVertical": 0,
+  "Views": 720,
+  "TotalScanAngle": 360,
+  "ConeBeam": true,
+  "SourceIsocenterDistance": 1000000,
+  "SourceDetectorDistance": 1003500,
+  "OversampleSize": 1,
+  "ImageDimension": 512,
+  "PixelSize": 0.0024,
+  "ImageDimensionZ": 190,
+  "VoxelHeight": 0.00408,
+  "ImageRotation": 0,
+  "ImageCenter": [
+    0,
+    0
+  ],
+  "GaussianApodizedRamp": 0.1,
+  "InputFileForm": "post_log_images",
+  "OutputFileForm": "post_log_images",
+  "OutputFileFormat": "raw",
+  "WaterMu": 0.02269,
+  "ImageCenterZ": 0
+}

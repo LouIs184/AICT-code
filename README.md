@@ -146,3 +146,8 @@ load_model(model, checkpoint)
 ## License
 
 MIT
+
+
+## 当前相位传播恢复工作
+
+残差UNet、物理算子修正、已知NF迭代展开与PnP代码位于 `src/`、`scripts/` 和 `experiments/`。延长颈部实验36–39的实际执行脚本与依赖快照见 [reproduction/neck_extension](reproduction/neck_extension/README.md)。实验39目前正在造训练数据，尚未完成新UNet训练。数据、模型权重和服务器凭据不纳入仓库。

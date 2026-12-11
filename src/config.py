@@ -112,6 +112,13 @@ class PhysicsConfig:
 
 
 @dataclass
+class CorrectorConfig:
+    """Frozen forward-operator corrector used by the physics loss (doc 19)."""
+    enable: bool = False
+    checkpoint: str = ""                   # architecture comes from this file
+
+
+@dataclass
 class OptimizerConfig:
     """Optimizer settings."""
     name: str = "Adam"                     # "Adam" | "AdamW" | "SophiaG"
@@ -173,6 +180,228 @@ class Config:
     augment: AugmentConfig = field(default_factory=AugmentConfig)
     training: TrainingConfig = field(default_factory=TrainingConfig)
     physics: PhysicsConfig = field(default_factory=PhysicsConfig)
+    corrector: CorrectorConfig = field(default_factory=CorrectorConfig)
+
+
+# ---------------------------------------------------------------------------
+# Operator-correction training config (scripts/train_correction.py)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class CorrectionDataConfig:
+    """Data settings for correction-network training."""
+    train_txt: str = "./varNF_list/train_varNF_views.txt"
+    valid_txt: str = "./varNF_list/valid_varNF_views.txt"
+    cache_dir: str = "./cache/varNF_correction"   # contains train/ and valid/
+    ref_file: str = "proj_pbi.raw"
+    norm_clip_max: float = 0.16
+    view_shape: list = field(default_factory=lambda: [500, 500])
+    crop_rows: int = 122
+    crop_cols: int = 2
+    pad: int = 8                           # must match the cache's p_low pad
+    heads_json: str = "./Options/varNF_heads.json"
+    batch_size: int = 16
+    valid_batch_size: int = 8
+    num_workers: int = 8
+    shuffle: bool = True
+
+
+@dataclass
+class CorrectionModelConfig:
+    """Correction-network architecture."""
+    kind: str = "unet3"                    # "unet3" | "cnn"
+    widths: list = field(default_factory=lambda: [16, 32, 64])
+    channels: int = 32                     # used by kind="cnn"
+    scale_mode: str = "signal"             # "signal" | "none"
+    s_min: float = 1e-2
+
+
+@dataclass
+class CorrectionConfig:
+    """Top-level config for the correction network."""
+    experiment: ExperimentConfig = field(default_factory=ExperimentConfig)
+    data: CorrectionDataConfig = field(default_factory=CorrectionDataConfig)
+    model: CorrectionModelConfig = field(default_factory=CorrectionModelConfig)
+    optimizer: OptimizerConfig = field(default_factory=OptimizerConfig)
+    scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
+    training: TrainingConfig = field(default_factory=TrainingConfig)
+
+
+# ---------------------------------------------------------------------------
+# Iterative-unrolling config (scripts/build_iter_cache.py / train_iterative.py)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class IterativeDataConfig:
+    """Data and cache settings for the iterative refinement experiment."""
+    train_txt: str = "./varNF_list/train_varNF_views.txt"
+    valid_txt: str = "./varNF_list/valid_varNF_views.txt"
+    test_txt: str = "./varNF_list/zero_shot_19_20_views.txt"
+    cache_dir: str = "./cache/varNF_iterative"
+    clip_max: float = 0.16
+    crop_rows: int = 122
+    crop_cols: int = 2
+    view_shape: list = field(default_factory=lambda: [500, 500])
+    heads_json: str = "./Options/varNF_heads.json"
+    s_file: str = "proj_pbi_fs_dec_blur_phase.raw"
+    y_file: str = "proj_pbi_fs_dec_blur.raw"
+    gt_file: str = "proj_no_pbi.raw"
+    grad_band: str = "full"                # full | low | mid | high
+    batch_size: int = 8
+    valid_batch_size: int = 4
+    num_workers: int = 8
+    shuffle: bool = True
+
+
+@dataclass
+class ObservationConfig:
+    """Deterministic observation operator (doc 23)."""
+    use_focal_spot: bool = True
+    focal_ratio: float = 0.01
+    mtf_h: str = "./assets/mtf/mtf_h_mps.mat"
+    mtf_v: str = "./assets/mtf/mtf_v_mps.mat"
+    source_name: str = "mps"
+    pad: int = 8
+
+
+@dataclass
+class IterativeModelConfig:
+    """Small update network for one unrolled step."""
+    kind: str = "cnn5"
+    in_chl: int = 4
+    channels: int = 32
+    zero_init_last: bool = True
+    grad_mode: str = "real"                # "real" | "zero"
+
+
+@dataclass
+class UnrollConfig:
+    steps: int = 1
+
+
+@dataclass
+class RecoveryConfig:
+    """Frozen feed-forward initializer."""
+    config: str = "./experiments/unet_varNF_residual.yaml"
+    checkpoint: str = "./runs/UNet_varNF_Residual/checkpoints/model_at_epoch_040.dat"
+
+
+@dataclass
+class IterativeConfig:
+    experiment: ExperimentConfig = field(default_factory=ExperimentConfig)
+    data: IterativeDataConfig = field(default_factory=IterativeDataConfig)
+    observation: ObservationConfig = field(default_factory=ObservationConfig)
+    model: IterativeModelConfig = field(default_factory=IterativeModelConfig)
+    unroll: UnrollConfig = field(default_factory=UnrollConfig)
+    recovery: RecoveryConfig = field(default_factory=RecoveryConfig)
+    optimizer: OptimizerConfig = field(default_factory=OptimizerConfig)
+    scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
+    training: TrainingConfig = field(default_factory=TrainingConfig)
+
+
+# ---------------------------------------------------------------------------
+# Denoiser training config (scripts/train_denoiser.py, GPT doc 25)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class DenoiseDataConfig:
+    """Clean-projection pairs + Gaussian noise schedule."""
+    train_txt: str = "./varNF_list/train_varNF_views.txt"
+    valid_txt: str = "./varNF_list/valid_varNF_views.txt"
+    heads_json: str = "./Options/varNF_heads.json"
+    sigma_json: str = "./runs/Denoiser_varNF/sigma_calib.json"
+    clip_max: float = 0.16
+    crop_rows: int = 122
+    crop_cols: int = 2
+    view_shape: list = field(default_factory=lambda: [500, 500])
+    sigma_min: float = 0.0                 # lower edge = sigma_min * sigma_hat
+    sigma_max: float = 2.0                 # upper edge = sigma_max * sigma_hat
+    sigma_sampling: str = "uniform"        # "uniform" | "log"
+    zero_sigma_frac: float = 0.1           # fraction of sigma=0 clean samples
+    valid_sigmas: list = field(
+        default_factory=lambda: [0.0, 0.5, 1.0, 2.0])   # x sigma_hat
+    flat_percentile: float = 30.0          # flat-region metric definition
+    batch_size: int = 8
+    valid_batch_size: int = 4
+    num_workers: int = 8
+    shuffle: bool = True
+
+
+@dataclass
+class DenoiseModelConfig:
+    """Two-channel U-Net denoiser."""
+    kind: str = "unet2d"
+    model_chl: int = 32
+    zero_init_last: bool = True
+
+
+@dataclass
+class DenoiseConfig:
+    experiment: ExperimentConfig = field(default_factory=ExperimentConfig)
+    data: DenoiseDataConfig = field(default_factory=DenoiseDataConfig)
+    model: DenoiseModelConfig = field(default_factory=DenoiseModelConfig)
+    optimizer: OptimizerConfig = field(default_factory=OptimizerConfig)
+    scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
+    training: TrainingConfig = field(default_factory=TrainingConfig)
+
+
+# ---------------------------------------------------------------------------
+# PnP iteration config (scripts/run_pnp.py, GPT doc 25)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class PnPDataConfig:
+    list_txt: str = "./varNF_list/valid_varNF_views.txt"
+    heads_json: str = "./Options/varNF_heads.json"
+    y_file: str = "proj_pbi_fs_dec_blur.raw"
+    clip_max: float = 0.16
+    crop_rows: int = 122
+    crop_cols: int = 2
+    view_shape: list = field(default_factory=lambda: [500, 500])
+    batch_size: int = 1
+    num_workers: int = 2
+
+
+@dataclass
+class PnPIterationConfig:
+    """Alternating data step + frozen denoiser."""
+    steps: int = 3
+    data_step: str = "gn"                  # "gn" | "plain" | "mid"
+    do_phys: bool = True
+    do_denoise: bool = True
+    use_line_search: bool = True
+    damping_rel: float = 1.0e-3            # lambda / mean eigenvalue of J^T J
+    cg_iters: int = 10
+    step_grid: list = field(
+        default_factory=lambda: [0.0, 0.0005, 0.001, 0.002, 0.004, 0.008,
+                                 0.016])
+    fixed_step: float = 0.001              # used when use_line_search=false
+    mid_step: float = 0.032                # mid-band absolute step (doc 23)
+    band_f_lo: float = 1.0 / 32.0
+    band_f_hi: float = 1.0 / 8.0
+    band_tau: float = 0.005
+    sigma: float = 0.0                     # absolute; >0 overrides sigma_rel
+    sigma_rel: float = 1.0                 # x sigma_hat from the denoiser ckpt
+    flat_percentile: float = 30.0          # flat-region definition for metrics
+
+
+@dataclass
+class PnPDenoiseConfig:
+    checkpoint: str = "./runs/Denoiser_varNF/checkpoints/best.dat"
+
+
+@dataclass
+class PnPConfig:
+    experiment: ExperimentConfig = field(default_factory=ExperimentConfig)
+    data: PnPDataConfig = field(default_factory=PnPDataConfig)
+    observation: ObservationConfig = field(default_factory=ObservationConfig)
+    recovery: RecoveryConfig = field(default_factory=RecoveryConfig)
+    denoise: PnPDenoiseConfig = field(default_factory=PnPDenoiseConfig)
+    pnp: PnPIterationConfig = field(default_factory=PnPIterationConfig)
 
 
 # ---------------------------------------------------------------------------
@@ -209,6 +438,56 @@ def load_config(path: str) -> Config:
 
     cfg = Config()
     _merge_dict_into_dataclass(cfg, raw)
+    return cfg
+
+
+def load_correction_config(path: str) -> CorrectionConfig:
+    """Load a YAML config for the correction-network trainer."""
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"Configuration file not found: {path}")
+
+    with open(path, "r", encoding="utf-8") as f:
+        raw = yaml.safe_load(f)
+
+    cfg = CorrectionConfig()
+    if raw is not None:
+        _merge_dict_into_dataclass(cfg, raw)
+    return cfg
+
+
+def load_iterative_config(path: str) -> IterativeConfig:
+    """Load a YAML config for the iterative-unrolling trainer."""
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"Configuration file not found: {path}")
+    with open(path, "r", encoding="utf-8") as f:
+        raw = yaml.safe_load(f)
+    cfg = IterativeConfig()
+    if raw is not None:
+        _merge_dict_into_dataclass(cfg, raw)
+    return cfg
+
+
+def load_denoise_config(path: str) -> DenoiseConfig:
+    """Load a YAML config for the PnP denoiser trainer."""
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"Configuration file not found: {path}")
+    with open(path, "r", encoding="utf-8") as f:
+        raw = yaml.safe_load(f)
+    cfg = DenoiseConfig()
+    if raw is not None:
+        _merge_dict_into_dataclass(cfg, raw)
+    return cfg
+
+
+def load_pnp_config(path: str) -> PnPConfig:
+    """Load a YAML config for the PnP alternating iteration."""
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"Configuration file not found: {path}")
+    with open(path, "r", encoding="utf-8") as f:
+        raw = yaml.safe_load(f)
+    cfg = PnPConfig()
+    if raw is not None:
+        _merge_dict_into_dataclass(cfg, raw)
     return cfg
 
 

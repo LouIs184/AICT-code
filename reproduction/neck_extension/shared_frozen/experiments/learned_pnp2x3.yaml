@@ -1,0 +1,35 @@
+experiment:
+  seed: 1234
+data:
+  cache_dir: cache/varNF_iterative
+  train_txt: varNF_list/train_varNF_views.txt
+  valid_txt: varNF_list/valid_varNF_views.txt
+  test_txt: varNF_list/zero_shot_19_20_views.txt
+  heads_json: Options/varNF_heads.json
+  clip_max: 0.16
+  crop_rows: 122
+  crop_cols: 2
+  view_shape: [500, 500]
+  num_workers: 2
+observation:
+  pad: 8
+  focal_ratio: 0.01
+  mtf_h: assets/mtf/mtf_h_mps.mat
+  mtf_v: assets/mtf/mtf_v_mps.mat
+frozen:
+  recovery: runs/UNet_varNF_Residual/checkpoints/model_at_epoch_040.dat
+  denoiser: runs/Denoiser_varNF_hi/checkpoints/best.dat
+model:
+  channels: 32
+  max_step: 0.064
+  initial_step: 0.016
+  sigma: 0.0005
+training:
+  epochs: 30
+  min_epochs: 10
+  patience: 8
+  micro_batch: 4
+  effective_batch: 8
+  lr: 0.0001
+  weight_decay: 0.0001
+  gradient_clip: 1.0

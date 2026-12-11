@@ -1,0 +1,57 @@
+# PnP denoiser, wide-strength variant (GPT doc 25 §2, second configuration).
+#
+# Motivation: the MAD-calibrated sigma_hat (1.08e-5) is the *core* of the
+# B-output residual, but the flat-region high-pass RMS is ~3.8e-4 (~35x
+# sigma_hat).  Training only up to 2*sigma_hat yields a near-identity
+# denoiser.  This run samples sigma log-uniformly in [0.05, 40] * sigma_hat
+# so the network sees both the core and the tail, and validates on a grid
+# that includes the tail.
+#
+# Same data split and preprocessing as denoiser_varNF.yaml (heads 01-16
+# train, 17/18 select); separate save dir so the networks do not overwrite.
+
+experiment:
+  name: Denoiser_varNF_wide
+  seed: 1234
+
+data:
+  train_txt: ./varNF_list/train_varNF_views.txt
+  valid_txt: ./varNF_list/valid_varNF_views.txt
+  heads_json: ./Options/varNF_heads.json
+  sigma_json: ./runs/Denoiser_varNF/sigma_calib.json
+  clip_max: 0.16
+  crop_rows: 122
+  crop_cols: 2
+  view_shape: [500, 500]
+  sigma_min: 0.05          # 5.4e-7 normalized
+  sigma_max: 40.0          # 4.3e-4 normalized (~ hp RMS)
+  sigma_sampling: log
+  zero_sigma_frac: 0.1
+  valid_sigmas: [0.0, 5.0, 10.0, 20.0, 40.0]
+  flat_percentile: 30.0
+  batch_size: 8
+  valid_batch_size: 4
+  num_workers: 8
+  shuffle: true
+
+model:
+  kind: unet2d
+  model_chl: 32
+  zero_init_last: true
+
+optimizer:
+  name: AdamW
+  lr: 1.0e-4
+  weight_decay: 1.0e-4
+
+scheduler:
+  name: CosineAnnealingLR
+  t_max: 40
+
+training:
+  epochs: 40
+  save_dir: ./runs/Denoiser_varNF_wide
+  log_dir: ./runs/Denoiser_varNF_wide
+  log_interval: 50
+  viz_interval: 1
+  save_interval: 5

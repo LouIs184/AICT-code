@@ -1,0 +1,62 @@
+# PnP first-round alternating iteration (GPT doc 25 §3).
+#
+# z_0 = B(s); each round: damped GN data step from MeasuredPhysics (real NF,
+# focal spot, pad 8, post-log data term against proj_pbi_fs_dec_blur.raw),
+# then the frozen denoiser D(u, sigma).  Compare with:
+#   --mode phys     (data step only)
+#   --mode denoise  (denoiser only)
+#   --mode pnp      (both; proposed)
+#
+# The step grid must contain 0 so a rejected data step falls back to the
+# denoiser-only update.  sigma is a fixed prior strength: sigma = sigma_rel *
+# sigma_hat (or --sigma absolute).
+
+experiment:
+  name: PnP_varNF
+  seed: 1234
+
+data:
+  list_txt: ./varNF_list/valid_varNF_views.txt
+  heads_json: ./Options/varNF_heads.json
+  y_file: proj_pbi_fs_dec_blur.raw
+  clip_max: 0.16
+  crop_rows: 122
+  crop_cols: 2
+  view_shape: [500, 500]
+  batch_size: 1
+  num_workers: 2
+
+observation:
+  use_focal_spot: true
+  focal_ratio: 0.01
+  mtf_h: ./assets/mtf/mtf_h_mps.mat
+  mtf_v: ./assets/mtf/mtf_v_mps.mat
+  source_name: mps
+  pad: 8
+
+recovery:
+  config: ./experiments/unet_varNF_residual.yaml
+  checkpoint: ./runs/UNet_varNF_Residual/checkpoints/model_at_epoch_040.dat
+
+denoise:
+  # Default to the learnable-strength model (Deepseek doc 26); the first two
+  # denoisers degenerate to the identity and must NOT be used.
+  checkpoint: ./runs/Denoiser_varNF_hi/checkpoints/best.dat
+
+pnp:
+  steps: 3
+  data_step: gn          # gn | plain | mid
+  do_phys: true
+  do_denoise: true
+  use_line_search: true
+  damping_rel: 1.0e-3
+  cg_iters: 10
+  step_grid: [0.0, 0.0005, 0.001, 0.002, 0.004, 0.008, 0.016]
+  fixed_step: 0.001
+  mid_step: 0.032
+  band_f_lo: 0.03125     # 1/32
+  band_f_hi: 0.125       # 1/8
+  band_tau: 0.005
+  sigma: 0.0             # absolute override (>0 wins)
+  sigma_rel: 1.0         # else sigma = sigma_rel * sigma_hat
+  flat_percentile: 30.0

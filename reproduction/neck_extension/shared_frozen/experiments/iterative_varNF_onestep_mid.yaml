@@ -1,0 +1,63 @@
+# G2: one-step CNN, real coarse-operator gradient (doc 23).
+
+experiment:
+  name: Iter_varNF_OneStep_Mid
+  seed: 1234
+
+data:
+  train_txt: ./varNF_list/train_varNF_views.txt
+  valid_txt: ./varNF_list/valid_varNF_views.txt
+  test_txt: ./varNF_list/zero_shot_19_20_views.txt
+  cache_dir: ./cache/varNF_iterative_mid
+  clip_max: 0.16
+  crop_rows: 122
+  crop_cols: 2
+  view_shape: [500, 500]
+  heads_json: ./Options/varNF_heads.json
+  s_file: proj_pbi_fs_dec_blur_phase.raw
+  y_file: proj_pbi_fs_dec_blur.raw
+  gt_file: proj_no_pbi.raw
+  grad_band: mid
+  batch_size: 8
+  valid_batch_size: 4
+  num_workers: 8
+  shuffle: true
+
+observation:
+  use_focal_spot: true
+  focal_ratio: 0.01
+  mtf_h: ./assets/mtf/mtf_h_mps.mat
+  mtf_v: ./assets/mtf/mtf_v_mps.mat
+  source_name: mps
+  pad: 8
+
+model:
+  kind: cnn5
+  in_chl: 4
+  channels: 32
+  zero_init_last: true
+  grad_mode: real
+
+unroll:
+  steps: 1
+
+recovery:
+  config: ./experiments/unet_varNF_residual.yaml
+  checkpoint: ./runs/UNet_varNF_Residual/checkpoints/model_at_epoch_040.dat
+
+optimizer:
+  name: AdamW
+  lr: 1.0e-4
+  weight_decay: 1.0e-4
+
+scheduler:
+  name: CosineAnnealingLR
+  t_max: 30
+
+training:
+  epochs: 30
+  save_dir: ./runs/Iter_varNF_OneStep_Mid
+  log_dir: ./runs/Iter_varNF_OneStep_Mid
+  log_interval: 50
+  viz_interval: 1
+  save_interval: 5

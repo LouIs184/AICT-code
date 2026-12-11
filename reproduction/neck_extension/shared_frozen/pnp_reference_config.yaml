@@ -1,0 +1,51 @@
+data:
+  batch_size: 1
+  clip_max: 0.16
+  crop_cols: 2
+  crop_rows: 122
+  heads_json: /home/zhujingping/AICT-code/runs/oracle_gradient_residual23/frozen/Options/varNF_heads.json
+  list_txt: ./varNF_list/valid_varNF_views.txt
+  num_workers: 0
+  view_shape:
+  - 500
+  - 500
+  y_file: proj_pbi_fs_dec_blur.raw
+denoise:
+  checkpoint: ./runs/Denoiser_varNF_hi/checkpoints/best.dat
+experiment:
+  name: PnP_varNF
+  seed: 1234
+observation:
+  focal_ratio: 0.01
+  mtf_h: /home/zhujingping/AICT-code/runs/oracle_gradient_residual23/frozen/assets/mtf/mtf_h_mps.mat
+  mtf_v: /home/zhujingping/AICT-code/runs/oracle_gradient_residual23/frozen/assets/mtf/mtf_v_mps.mat
+  pad: 8
+  source_name: mps
+  use_focal_spot: true
+pnp:
+  band_f_hi: 0.125
+  band_f_lo: 0.03125
+  band_tau: 0.005
+  cg_iters: 10
+  damping_rel: 0.001
+  data_step: gn
+  do_denoise: true
+  do_phys: true
+  fixed_step: 0.001
+  flat_percentile: 30.0
+  mid_step: 0.032
+  sigma: 0.0
+  sigma_rel: 1.0
+  step_grid:
+  - 0.0
+  - 0.0005
+  - 0.001
+  - 0.002
+  - 0.004
+  - 0.008
+  - 0.016
+  steps: 3
+  use_line_search: true
+recovery:
+  checkpoint: ./runs/UNet_varNF_Residual/checkpoints/model_at_epoch_040.dat
+  config: /home/zhujingping/AICT-code/runs/oracle_gradient_residual23/frozen/experiments/unet_varNF_residual.yaml

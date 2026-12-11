@@ -1,0 +1,76 @@
+# Arm C, 100-epoch extension of the 40-epoch run (keep the old run intact).
+#
+# Same as `unet_varNF_residual_physcorr.yaml` except:
+#   * 100 epochs and cosine T_max=100
+#   * separate experiment name / save_dir / log_dir
+#
+# Corrector: best `Corrector_varNF_unet3_none` from the 30-epoch comparison.
+# Physics weight: fixed 1e-2 as in arm A (doc 21).
+
+experiment:
+  name: UNet_varNF_Residual_PhysCorr_100ep
+  seed: 1234
+
+data:
+  reader: proj
+  train_txt: ./varNF_list/train_varNF_views.txt
+  valid_txt: ./varNF_list/valid_varNF_views.txt
+  batch_size: 8
+  valid_batch_size: 4
+  num_workers: 8
+  shuffle: true
+  norm_clip_max: 0.16
+  view_shape: [500, 500]
+  crop_rows: 122
+  crop_cols: 2
+  phys_file: proj_pbi.raw
+  heads_json: ./Options/varNF_heads.json
+  clip_meas: false
+
+model:
+  name: UNet2d
+  in_chl: 1
+  out_chl: 1
+  model_chl: 32
+  residual_output: true
+  output_activation: "none"
+  residual_init: false
+
+loss:
+  mse_weight: 0.0
+  l1_weight: 1.0
+
+physics:
+  enable: true
+  loss_weight: 1.0e-2
+  pad: 8
+  start_epoch: 5
+  warmup_epochs: 5
+  rho_clip: 10.0
+  normalize_by_signal: true
+  target: file
+  target_file: proj_pbi.raw
+  heads_json: ./Options/varNF_heads.json
+  nf: 0.1284
+  grad_clip: 0.0
+
+corrector:
+  enable: true
+  checkpoint: ./runs/Corrector_varNF_unet3_none/checkpoints/best.dat
+
+optimizer:
+  name: AdamW
+  lr: 0.0001
+  weight_decay: 0.0001
+
+scheduler:
+  name: CosineAnnealingLR
+  t_max: 100
+
+training:
+  epochs: 100
+  save_dir: ./runs/UNet_varNF_Residual_PhysCorr_100ep
+  log_dir: ./runs/UNet_varNF_Residual_PhysCorr_100ep
+  log_interval: 50
+  viz_interval: 1
+  save_interval: 5

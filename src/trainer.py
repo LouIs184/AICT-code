@@ -30,7 +30,8 @@ from datetime import datetime
 
 from src.config import Config, save_config
 from src.models import (UNet2d, UNet2dDeepSuperviser, DenseUNet2d,
-                        Discriminator2D, PhysConsistency)
+                        Discriminator2D, PhysConsistency,
+                        build_corrector_from_checkpoint)
 from src.losses import CharbonnierLoss, SSIM, vgg_feature_extractor, vgg_loss_calc, TVLoss, FocalMSE, FocalFrequencyLoss
 from src.losses import MultiDirectionalSobelLoss, FFTAmplitudeLoss, AngularGradLoss
 from src.data import raw_reader, dicom_reader, proj_reader
@@ -73,6 +74,26 @@ def _set_seed(seed: int):
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
+
+
+def _capture_rng_state():
+    """Capture Python/NumPy/PyTorch RNG state (CPU + CUDA)."""
+    state = {
+        "python": random.getstate(),
+        "numpy": np.random.get_state(),
+        "torch": torch.get_rng_state(),
+    }
+    if torch.cuda.is_available():
+        state["cuda"] = torch.cuda.get_rng_state_all()
+    return state
+
+
+def _restore_rng_state(state):
+    random.setstate(state["python"])
+    np.random.set_state(state["numpy"])
+    torch.set_rng_state(state["torch"])
+    if "cuda" in state and torch.cuda.is_available():
+        torch.cuda.set_rng_state_all(state["cuda"])
 
 
 def _build_optimizer(model, cfg):
@@ -231,10 +252,15 @@ class Trainer:
             self.discriminator = Discriminator2D().to(self.device)
 
     def _build_physics(self):
-        """Build the forward propagation module (optional)."""
+        """Build the forward propagation module and optional corrector."""
         pc = self.cfg.physics
+        cc = self.cfg.corrector
         self.phys = None
+        self.corrector = None
         if not pc.enable:
+            if cc.enable:
+                raise ValueError(
+                    "corrector.enable=True requires physics.enable=True")
             return
         clip = self.cfg.data.norm_clip_max
         if clip is None or float(clip) <= 0:
@@ -244,10 +270,53 @@ class Trainer:
             raise ValueError(
                 "physics.target='file' requires data.phys_file to be set")
         self.phys = PhysConsistency(float(clip), pc.pad).to(self.device)
+
+        if cc.enable:
+            if pc.target != "file":
+                raise ValueError(
+                    "corrector.enable=True requires physics.target='file' "
+                    "(the corrector needs a real propagation target)")
+            if not cc.checkpoint:
+                raise ValueError(
+                    "corrector.enable=True requires corrector.checkpoint")
+            if not os.path.isfile(cc.checkpoint):
+                raise FileNotFoundError(
+                    f"corrector checkpoint not found: {cc.checkpoint}")
+            # Guard against silently mixing a corrector trained under a
+            # different crop/normalization/padding.
+            ckpt_meta = torch.load(cc.checkpoint, map_location="cpu")
+            expected = {
+                "clip_max": float(clip),
+                "pad": int(pc.pad),
+                "crop_rows": int(self.cfg.data.crop_rows),
+                "crop_cols": int(self.cfg.data.crop_cols),
+                "view_shape": list(self.cfg.data.view_shape),
+            }
+            for key, want in expected.items():
+                if key in ckpt_meta and ckpt_meta[key] != want:
+                    raise ValueError(
+                        f"corrector checkpoint {key}={ckpt_meta[key]!r} does "
+                        f"not match training config {want!r}")
+            # Building the corrector randomly initializes its U-Net before
+            # loading the checkpoint.  That would consume the global RNG and
+            # change the DataLoader shuffle order relative to arm A.  Restore
+            # the RNG state so C keeps A's exact training order.
+            rng_state = _capture_rng_state()
+            try:
+                self.corrector = build_corrector_from_checkpoint(
+                    cc.checkpoint, device=self.device)
+            finally:
+                _restore_rng_state(rng_state)
+            for p in self.corrector.parameters():
+                p.requires_grad_(False)
+            self.corrector.eval()
+
         if self.verbose:
+            extra = (f", corrector={cc.checkpoint}" if self.corrector is not None
+                     else "")
             print(f"[Physics] enabled: lambda={pc.loss_weight}, pad={pc.pad}, "
                   f"start_epoch={pc.start_epoch}, warmup={pc.warmup_epochs}, "
-                  f"target={pc.target}, target_file={pc.target_file}")
+                  f"target={pc.target}, target_file={pc.target_file}{extra}")
 
     def _build_losses(self):
         lc = self.cfg.loss
@@ -404,11 +473,16 @@ class Trainer:
         """物理一致性损失：A(pred) 与传播目标 M 的相对误差 ρ。
 
         M 优先用 dataloader 给的 ``meas``（varNF 的 proj_pbi.raw）；
-        没有时退回在线 ``A(gt)``。
+        没有时退回在线 ``A(gt)``（修正器启用时必须用 meas）。
+
+        Returns:
+            (l_phys, rho, rho_low): ``rho`` 用原算子或修正算子（取决于
+            ``corrector.enable``）；``rho_low`` 只在修正器启用时给出，
+            用于记录原算子的残差，不参与 loss。
         """
         pc = self.cfg.physics
         if self.phys is None or epoch < pc.start_epoch:
-            return None, None
+            return None, None, None
 
         if nf is None:
             nf = torch.full((pred.size(0),), float(pc.nf),
@@ -416,13 +490,22 @@ class Trainer:
         else:
             nf = nf.to(pred.device).reshape(-1).to(pred.dtype)
 
-        a_pred = self.phys(pred, nf)
+        p_low = self.phys(pred, nf)
+        if self.corrector is not None:
+            a_pred, _ = self.corrector(pred, p_low, nf)
+        else:
+            a_pred = p_low
+
         if meas is None:
+            if self.corrector is not None:
+                raise RuntimeError(
+                    "corrector requires a propagation target (data.phys_file)")
             with torch.no_grad():
                 m = self.phys(gt, nf)
         else:
             m = meas.to(pred.device, dtype=pred.dtype)
 
+        rho_low = None
         if pc.normalize_by_signal:
             with torch.no_grad():
                 sig = (m - gt).pow(2).flatten(1).mean(1).sqrt().clamp_min(1e-6)
@@ -430,11 +513,21 @@ class Trainer:
             if pc.rho_clip > 0:
                 rho = rho.clamp(max=pc.rho_clip)
             l_phys = rho.mean()
+
+            if self.corrector is not None:
+                with torch.no_grad():
+                    rho_low = (p_low - m).pow(2).flatten(1).mean(1).sqrt() / sig
+                    if pc.rho_clip > 0:
+                        rho_low = rho_low.clamp(max=pc.rho_clip)
+                    rho_low = rho_low.mean()
         else:
             l_phys = F.l1_loss(a_pred, m)
             rho = l_phys.detach()
+            if self.corrector is not None:
+                with torch.no_grad():
+                    rho_low = F.l1_loss(p_low, m)
 
-        return l_phys, rho.mean()
+        return l_phys, rho.mean(), rho_low
 
     # ------------------------------------------------------------------
     # Training / validation
@@ -533,7 +626,7 @@ class Trainer:
 
         # ---- 物理一致性损失（可选）----
         if self.phys is not None:
-            l_phys, rho = self._compute_phys_loss(
+            l_phys, rho, rho_low = self._compute_phys_loss(
                 predict_for_viz, rdct, nf, meas, epoch)
             if l_phys is not None:
                 pc = cfg.physics
@@ -543,6 +636,8 @@ class Trainer:
                 loss = loss + w * l_phys
                 loss_dict["l_phys"] = l_phys.detach()
                 loss_dict["rho"] = rho.detach()
+                if rho_low is not None:
+                    loss_dict["rho_low"] = rho_low.detach()
                 loss_dict["lambda_eff"] = torch.tensor(
                     w, device=ldct.device, dtype=ldct.dtype)
 
